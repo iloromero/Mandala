@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --studio-bg: #16171b;
+  --studio-panel: #1e2026;
+  --studio-elevated: #262931;
+  --studio-border: #323640;
+  --studio-accent: #c47a3d;
+  --studio-accent-hover: #d78c4d;
+  --studio-ink: #ebe8e1;
+  --studio-muted: #9a968e;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --studio-bg: #f3f0e8;
+  --studio-panel: #faf8f3;
+  --studio-elevated: #ffffff;
+  --studio-border: #d8d2c5;
+  --studio-accent: #b46528;
+  --studio-accent-hover: #9e561e;
+  --studio-ink: #1f2228;
+  --studio-muted: #666158;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  background-color: var(--studio-bg);
+  color: var(--studio-ink);
+  overflow: hidden;
+}
+
+/* Custom thin scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--studio-border);
+  border-radius: 3px;
+}
+
+/* Subtle checkerboard for transparent work surface */
+.bg-checkerboard {
+  background-color: #dcd9d0;
+  background-image:
+    linear-gradient(45deg, #c6c2b8 25%, transparent 25%),
+    linear-gradient(-45deg, #c6c2b8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #c6c2b8 75%),
+    linear-gradient(-45deg, transparent 75%, #c6c2b8 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,34 @@
+site_name: Mandala Studio Documentation
+repo_url: https://github.com/iloromero/Mandala
+repo_name: iloromero/Mandala
+docs_dir: docs
+
+nav:
+  - Home: README.md
+  - Start Here:
+      - Installation and Operation: INSTALLATION.md
+      - User Guide: USER_GUIDE.md
+      - Interface Reference: INTERFACE_REFERENCE.md
+  - Design & Explore:
+      - Presets: PRESETS.md
+      - Pattern Gallery: PATTERN_GALLERY.md
+      - Parameter Dictionary: PARAMETER_DICTIONARY.md
+      - Creative Tools: CREATIVE_TOOLS.md
+      - Recreating a Design: UPLOAD_DESIGN.md
+      - Layers: LAYERS.md
+  - Prepare & Cut:
+      - Cutting Checks & Laser Settings: MANUFACTURING.md
+      - Calibration Guide: CALIBRATION_GUIDE.md
+      - Export Formats: EXPORT_FORMATS.md
+  - Automate & Connect:
+      - Command Line: COMMAND_LINE.md
+      - API Guide: API_GUIDE.md
+      - API Reference: API_REFERENCE.md
+      - Recipe Format: RECIPE_FORMAT.md
+      - AI Models: AI_MODELS.md
+  - Architecture & Contributing:
+      - Development: DEVELOPMENT.md
+      - Generator Authoring Guide: GENERATOR_AUTHORING.md
+      - Capability Matrix: CAPABILITY_MATRIX.md
+      - Architecture Decision Record: ADR.md
+      - Benchmarks: BENCHMARKS.md

@@ -1,0 +1,19 @@
+# Installed packages and build output
+node_modules/
+.venv/
+frontend/dist/
+*.tsbuildinfo
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+
+# Local data and settings
+backend/data/
+.env
+
+# Backup copies made while editing
+*.bak-*
+
+# The video is a release download
+docs/*.mp4

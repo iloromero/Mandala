@@ -1,0 +1,20 @@
+services:
+  mandala-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mandala-studio:local
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - MANDALA_DATA_DIR=/app/data
+      - MANDALA_AI_ENABLED=${MANDALA_AI_ENABLED:-false}
+    extra_hosts:
+      # Lets the app reach language model servers that run on this computer outside Docker
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - mandala_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  mandala_data:

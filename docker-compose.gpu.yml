@@ -1,0 +1,13 @@
+# Optional GPU override profile for benchmarking CuPy dense field acceleration.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+services:
+  mandala-studio:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    environment:
+      - MANDALA_GPU_OPT_IN=true

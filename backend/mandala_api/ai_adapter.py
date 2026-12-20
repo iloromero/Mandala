@@ -382,7 +382,7 @@ def mock_translate_prompt(
         ops.append({"op": "set", "key": "recursion.max_depth", "value": 0})
         ops.append({"op": "set", "key": "symmetry.order", "value": 6})
         ops.append({"op": "generate_variations", "count": min(24, max(4, count))})
-        summary_parts.append(f"Selected Luna with reduced cut density and prepared {min(24, max(4, count))} variations while keeping frame and bridge limits locked.")
+        summary_parts.append(f"Selected Luna with reduced cut density and will generate up to {min(24, max(4, count))} variations after approval while keeping frame and bridge limits locked.")
 
     # Example 3: "Use a 16 x 9 inch rectangle with mirrored hexagonal cells and a continuous border."
     elif "16" in low and "9" in low and "rectangle" in low:

@@ -59,7 +59,7 @@ const ENDPOINT_QUICK_FILLS = [
     label: 'OpenRouter (Paid API)',
     provider: 'openai_compatible' as const,
     url: 'https://openrouter.ai/api/v1/chat/completions',
-    model: 'anthropic/claude-3.5-sonnet',
+    model: '',
     external: true,
   },
   {
@@ -347,7 +347,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         list="ai-model-names"
                         value={settings.aiModelName}
                         onChange={(e) => update({ aiModelName: e.target.value })}
-                        placeholder="e.g. llama3.2, gpt-4o-mini, claude-3.5-sonnet"
+                        placeholder="e.g. llama3.2, gpt-4o-mini"
                         className="min-w-0 flex-1 rounded border border-studio-border bg-studio-panel px-2 py-1.5 font-mono text-xs"
                       />
                       <datalist id="ai-model-names">

@@ -27,29 +27,18 @@ export function parseNumericInput(
 
     let val: number;
     if (body.includes('/')) {
-      const parts = body.split(/\s+/);
-      if (parts.length === 2) {
-        const whole = Number(parts[0]);
-        const [num, den] = parts[1].split('/').map(Number);
-        if (!Number.isFinite(whole) || !Number.isFinite(num) || !Number.isFinite(den) || den === 0) {
-          return { value: null, error: `Invalid fraction "${raw}". Example: 1/8 or 1 1/4.` };
-        }
-        val = whole + (whole < 0 ? -1 : 1) * (num / den);
-      } else if (parts.length === 1) {
-        const [num, den] = parts[0].split('/').map(Number);
-        if (!Number.isFinite(num) || !Number.isFinite(den) || den === 0) {
-          return { value: null, error: `Invalid fraction "${raw}". Example: 1/8.` };
-        }
-        val = num / den;
-      } else {
-        return { value: null, error: `Invalid fractional length "${raw}".` };
+      const fraction = /^([+-]?)(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)$/.exec(body);
+      if (!fraction || Number(fraction[4]) === 0) {
+        return { value: null, error: `Invalid fraction "${raw}". Example: 1/8 or 1 1/4.` };
       }
+      const [, sign, whole, numerator, denominator] = fraction;
+      val = (sign === '-' ? -1 : 1) * (Number(whole ?? 0) + Number(numerator) / Number(denominator));
       // Bare fractions like "1/8" are treated as inches unless explicitly suffixed mm
       if (!trimmed.endsWith('mm') && !trimmed.endsWith('cm')) {
         unit = 'in';
       }
     } else {
-      val = Number(body);
+      val = body ? Number(body) : NaN;
     }
 
     if (!Number.isFinite(val)) {

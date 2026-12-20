@@ -1,4 +1,4 @@
-# Multi-stage CPU-only production image for Mandala Studio
+# Multi-stage CPU or optional CUDA production image for Mandala Studio
 FROM node:22-slim AS frontend-build
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json* ./
@@ -21,7 +21,8 @@ RUN pip install --no-cache-dir uv
 COPY backend/pyproject.toml backend/uv.lock* ./
 COPY backend/mandala_core ./mandala_core
 COPY backend/mandala_api ./mandala_api
-RUN uv sync --frozen --no-dev || uv sync --no-dev
+ARG INSTALL_GPU=false
+RUN if [ "$INSTALL_GPU" = true ]; then uv sync --locked --no-dev --extra gpu; else uv sync --locked --no-dev; fi
 
 COPY --from=frontend-build /app/frontend/dist /app/frontend/dist
 

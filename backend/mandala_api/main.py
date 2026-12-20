@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Path as PathParam, Query, Request
 import httpx
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -44,7 +44,7 @@ from mandala_api.routers.reverse_engineer import router as reverse_engineer_rout
 from mandala_api.storage import ProjectStore
 from mandala_core.constructions import list_constructions
 from mandala_core.creative import evolve_recipes, generate_variations, surprise_me
-from mandala_core.exporters import export_dxf, export_png, export_svg, export_zip_bundle
+from mandala_core.exporters import PngSizeError, export_bounds, export_dxf, export_png, export_svg, export_zip_bundle
 from mandala_core.gpu_backend import benchmark_field_backends, detect_cuda_status
 from mandala_core.manifest import ENGINE_MANIFEST, ENGINE_VERSION
 from mandala_core.manufacturing import build_calibration_coupon
@@ -98,7 +98,7 @@ class ExportRequest(BaseModel):
     stroke_width_mm: float = Field(default=0.2, ge=0.05, le=2.0, description="SVG hairline stroke width in mm.")
     dxf_profile: Literal["modern", "compatibility"] = Field(default="modern", description="DXF entity profile.")
     png_mode: Literal["material", "contour"] = Field(default="material", description="PNG render style.")
-    png_dpi: int = Field(default=300, ge=72, le=1200, description="PNG output resolution in DPI.")
+    png_dpi: int = Field(default=300, ge=72, le=1200, description="PNG resolution in DPI. Each image is limited to 64 million pixels.")
     png_background: str = Field(default="transparent", description="PNG background ('transparent', 'white', or hex color).")
     allow_diagnostic: bool = Field(default=False, description="Allow clearly marked red diagnostic SVG even when hard errors exist.")
 
@@ -231,6 +231,13 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(PngSizeError)
+async def png_size_handler(_req: Request, exc: PngSizeError) -> JSONResponse:
+    body = ErrorBody(code="PNG_TOO_LARGE", message=str(exc), request_id=uuid.uuid4().hex[:12],
+                     field_errors={"png_dpi": str(exc)})
+    return JSONResponse(status_code=422, content=body.model_dump())
+
+
 @app.exception_handler(RecipeValidationError)
 async def recipe_validation_handler(_req: Request, exc: RecipeValidationError) -> JSONResponse:
     body = ErrorBody(
@@ -328,7 +335,9 @@ async def list_all_presets(
     operation_id="get_preset_by_id",
     responses={404: {"model": ErrorBody, "description": "Preset ID not found."}},
 )
-async def get_preset_by_id(preset_id: str) -> dict[str, Any]:
+async def get_preset_by_id(
+    preset_id: Annotated[str, PathParam(description="Preset identifier from the preset catalog.")],
+) -> dict[str, Any]:
     """Return the normalized Design DNA recipe for the requested preset ID. Read-only."""
     try:
         recipe = get_preset_recipe(preset_id)
@@ -380,8 +389,8 @@ async def generate_preview(req: RecipeRequest) -> dict[str, Any]:
     operation_id="validate_design",
     responses={422: {"model": ErrorBody, "description": "Invalid recipe parameters."}},
 )
-async def validate_design(req: RecipeRequest) -> dict[str, Any]:
-    """Run full-tolerance geometry generation and manufacturing validation (connectivity, web clearance, opening clearance, local cut density, kerf calibration). Read-only."""
+def validate_design(req: RecipeRequest) -> dict[str, Any]:
+    """Run full-tolerance geometry generation and manufacturing validation (connectivity, web clearance, opening clearance, local cut density, kerf calibration). Read-only and repeatable without authentication. Invalid parameters return 422."""
     recipe = DesignRecipe.from_dict(req.recipe, migrate=True)
     res = run_pipeline(recipe, draft=False, backend_preference=req.backend)
     return {"preview": res.to_preview_dict()}
@@ -405,7 +414,9 @@ async def generate_multilayer(req: RecipeRequest) -> dict[str, Any]:
     summary="Cancel a running or queued geometry job",
     operation_id="cancel_geometry_job",
 )
-async def cancel_geometry_job(job_id: str) -> dict[str, Any]:
+async def cancel_geometry_job(
+    job_id: Annotated[str, PathParam(description="Geometry job identifier returned by preview.")],
+) -> dict[str, Any]:
     """Mark an active geometry job as cancelled so obsolete work stops promptly."""
     return {"job_id": job_id, "cancelled": SCHEDULER.cancel_job(job_id)}
 
@@ -415,7 +426,9 @@ async def cancel_geometry_job(job_id: str) -> dict[str, Any]:
     summary="Stream job progress via Server-Sent Events (SSE)",
     operation_id="stream_job_progress",
 )
-async def stream_job_progress(job_id: str) -> StreamingResponse:
+async def stream_job_progress(
+    job_id: Annotated[str, PathParam(description="Geometry job identifier returned by preview.")],
+) -> StreamingResponse:
     """Stream JSON progress events for a geometry job until completion, cancellation, or failure."""
     async def event_gen():
         async for ev in SCHEDULER.stream_job_events(job_id):
@@ -430,11 +443,11 @@ async def stream_job_progress(job_id: str) -> StreamingResponse:
     operation_id="export_design",
     responses={
         409: {"model": ErrorBody, "description": "Export blocked by hard manufacturing violations."},
-        422: {"model": ErrorBody, "description": "Invalid recipe parameters."},
+        422: {"model": ErrorBody, "description": "Invalid recipe parameters or PNG over 64 million pixels."},
     },
 )
-async def export_design(req: ExportRequest) -> Response:
-    """Generate and return a direct browser download in SVG, DXF, PNG, or multilayer ZIP format from full-tolerance verified geometry. Hard manufacturing violations block manufacturing exports unless diagnostic SVG is explicitly requested. When the recipe's `export_profile.contour_lines` is true, lines showing which band passes over another are added on their own layer (SVG group `Weave` in blue, DXF layer `WEAVE`): they are marks to engrave, and cutting them would split the panel."""
+def export_design(req: ExportRequest) -> Response:
+    """Generate and return a direct browser download in SVG, DXF, PNG, or multilayer ZIP format from full-tolerance verified geometry. No authentication is required. Repeated downloads do not modify saved projects. Invalid parameters return 422. Hard manufacturing violations block manufacturing exports with 409 unless diagnostic SVG is explicitly requested. When the recipe's `export_profile.contour_lines` is true, lines showing which band passes over another are added on their own layer (SVG group `Weave` in blue, DXF layer `WEAVE`): they are marks to engrave, and cutting them would split the panel."""
     recipe = DesignRecipe.from_dict(req.recipe, migrate=True)
     slug = _safe_slug(recipe.name)
     show_weave = recipe.export_profile.get("contour_lines") is True
@@ -471,7 +484,7 @@ async def export_design(req: ExportRequest) -> Response:
         idx = min(req.layer_index, len(stack.layers)) - 1
         layer = stack.layers[idx]
         contours = layer.contours
-        bounds = stack.envelope_bounds_mm
+        bounds = export_bounds(stack.envelope_bounds_mm, [c for sheet in stack.layers for c in sheet.contours], req.stroke_width_mm)
         export_ok = layer.validation.export_allowed
         reg_holes = layer.registration_holes
         weave = layer.weave_lines
@@ -642,7 +655,9 @@ async def save_project(req: ProjectSaveRequest) -> dict[str, Any]:
     operation_id="get_project",
     responses={404: {"model": ErrorBody, "description": "Project not found."}},
 )
-async def get_saved_project(project_id: str) -> dict[str, Any]:
+async def get_saved_project(
+    project_id: Annotated[str, PathParam(description="Saved project identifier from the project list.")],
+) -> dict[str, Any]:
     """Return a saved project's Design DNA recipe and revision history. Read-only."""
     proj = STORE.get_project(project_id)
     if not proj:
@@ -656,7 +671,9 @@ async def get_saved_project(project_id: str) -> dict[str, Any]:
     operation_id="delete_project",
     responses={404: {"model": ErrorBody, "description": "Project not found."}},
 )
-async def delete_saved_project(project_id: str) -> dict[str, Any]:
+async def delete_saved_project(
+    project_id: Annotated[str, PathParam(description="Saved project identifier from the project list.")],
+) -> dict[str, Any]:
     """Delete a saved project and its revision history from local SQLite storage."""
     if not STORE.delete_project(project_id):
         raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found.")

@@ -16,6 +16,7 @@ from mandala_core.manifest import ENGINE_VERSION, PRNG_VERSION, SCHEMA_VERSION
 from mandala_core.prng import UINT32_MAX, validate_seed
 from mandala_core.registry import (
     ALLOWED_BASE_SHAPES,
+    MULTILAYER_SETTINGS_SCHEMA,
     PARAMETER_MAP,
     PARAMETER_REGISTRY,
     UPLOADED_CONSTRUCTION,
@@ -226,10 +227,19 @@ class DesignRecipe:
             if problem:
                 field_errors["motif.primary"] = problem
 
-        # Validate multilayer count
-        lc = int(self.multilayer.get("layer_count", 1))
-        if lc < 1 or lc > 12:
-            field_errors["multilayer.layer_count"] = f"Layer count must be 1..12, got {lc}."
+        # Validate saved designs and AI proposals against the same layer controls.
+        for setting in MULTILAYER_SETTINGS_SCHEMA:
+            key = setting["key"]
+            value = self.multilayer.get(key, setting["default"])
+            field = f"multilayer.{key}"
+            if setting["type"] == "enum":
+                if value not in setting["options"]:
+                    field_errors[field] = f"Unknown option for {setting['label']}."
+            elif (type(value) not in (int, float)
+                  or (setting["type"] == "int" and type(value) is not int)
+                  or not setting["min"] <= value <= setting["max"]):
+                kind = "an integer" if setting["type"] == "int" else "a number"
+                field_errors[field] = f"{setting['label']} must be {kind} from {setting['min']} to {setting['max']}."
 
         if field_errors:
             raise RecipeValidationError(
@@ -312,7 +322,10 @@ class DesignRecipe:
             raw = migrate_recipe_dict(raw)
 
         defaults_ml = get_default_multilayer()
-        defaults_ml.update(raw.get("multilayer", {}))
+        layers = raw.get("multilayer", {})
+        if not isinstance(layers, dict):
+            raise RecipeValidationError("Invalid layer settings.", {"multilayer": "Expected an object."})
+        defaults_ml.update(layers)
         defaults_env = get_default_envelope_options()
         defaults_env.update(raw.get("envelope_options", {}))
 

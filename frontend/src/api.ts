@@ -199,6 +199,7 @@ export const api = {
       conflicts: string[];
       rejected_requests: string[];
       alternatives: string[];
+      variation_request?: { count: number } | null;
       proposed_recipe: DesignRecipe | null;
       preview: PreviewData | null;
     }>('/api/ai/propose', {

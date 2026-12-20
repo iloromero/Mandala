@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import time
+from threading import Lock
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -67,31 +68,34 @@ from mandala_core.sector_symmetry import SectorWarp, find_repeats, mirror_repeat
 
 
 class BoundedLRUCache:
-    """Thread-safe-enough bounded LRU cache for geometry pipeline stages."""
+    """Thread-safe bounded LRU cache for geometry pipeline stages."""
 
     def __init__(self, maxsize: int = 128) -> None:
+        self._lock = Lock()
         self._maxsize = maxsize
         self._store: OrderedDict[str, Any] = OrderedDict()
         self.hits = 0
         self.misses = 0
 
     def get(self, key: str) -> Any | None:
-        if key in self._store:
-            self._store.move_to_end(key)
-            self.hits += 1
-            return self._store[key]
-        self.misses += 1
-        return None
+        with self._lock:
+            if key in self._store:
+                self._store.move_to_end(key)
+                self.hits += 1
+                return self._store[key]
+            self.misses += 1
+            return None
 
     def put(self, key: str, value: Any) -> None:
-        self._store[key] = value
-        self._store.move_to_end(key)
-        while len(self._store) > self._maxsize:
-            self._store.popitem(last=False)
+        with self._lock:
+            self._store[key] = value
+            self._store.move_to_end(key)
+            while len(self._store) > self._maxsize:
+                self._store.popitem(last=False)
 
     def clear(self) -> None:
-        self._store.clear()
-
+        with self._lock:
+            self._store.clear()
 
 _STAGE_CACHE = BoundedLRUCache(maxsize=192)
 
@@ -629,6 +633,8 @@ def run_pipeline(
     timings: dict[str, float] = {}
 
     recipe = recipe.clone().normalize_and_validate(strict_unknown=True)
+    # Public identifiers refer to the submitted recipe. The cache uses the expanded tree.
+    input_hash = recipe.recipe_hash()
     if recipe.construction_tree:
         validate_construction_tree(recipe.construction_tree)
     else:
@@ -801,6 +807,7 @@ def run_pipeline(
         envelope_outer=envelope.outer_polygon,
         params=p,
         material_profile=recipe.material_profile,
+        framed=framed,
         exact_outer_circle=exact_circle,
     )
     g_hash = canonical_geometry_hash(contours)
@@ -808,7 +815,7 @@ def run_pipeline(
 
     total_ms = (time.perf_counter() - t_start) * 1000.0
     return PipelineResult(
-        recipe_hash=r_hash,
+        recipe_hash=input_hash,
         geometry_hash=g_hash,
         draft=draft,
         backend_used="cpu",

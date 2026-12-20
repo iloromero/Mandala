@@ -30,6 +30,7 @@ import type {
 import { LayersPanel } from './LayersPanel';
 
 interface RightDrawerProps {
+  documentVersion: number;
   activeTab: RightTab;
   onTabChange: (t: RightTab) => void;
   capabilities: CapabilitiesResponse;
@@ -49,6 +50,7 @@ interface RightDrawerProps {
   projectId: string | null;
   saved: boolean;
   onRename: (name: string) => void;
+  saving: boolean;
   onSave: () => void;
   onSaveCopy: () => void;
   onDownloadRecipe: () => void;
@@ -112,6 +114,7 @@ function designParts(recipe: DesignRecipe, nameOf: (construction: string) => str
 }
 
 export const RightDrawer: React.FC<RightDrawerProps> = ({
+  documentVersion,
   activeTab,
   onTabChange,
   capabilities,
@@ -128,6 +131,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
   projectId,
   saved,
   onRename,
+  saving,
   onSave,
   onSaveCopy,
   onDownloadRecipe,
@@ -162,19 +166,41 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiResult, setAiResult] = useState<Awaited<ReturnType<typeof api.proposeAI>> | null>(null);
 
-  const runVariations = async () => {
+  const proposalRequest = React.useRef(0);
+  const variationRequest = React.useRef(0);
+
+  // A proposal contains an entire recipe. Never offer it after its input changed.
+  React.useLayoutEffect(() => {
+    proposalRequest.current++;
+    setAiResult(null);
+    setAiError(null);
+    setAiLoading(false);
+  }, [recipe, projectId, documentVersion]);
+
+  React.useLayoutEffect(() => {
+    variationRequest.current++;
+    setVarTiles([]);
+    setVarNote(null);
+    setVarLoading(false);
+  }, [documentVersion]);
+
+  const runVariations = async (base = recipe, count = varCount) => {
+    const request = ++variationRequest.current;
+    setVarTiles([]);
     setVarLoading(true);
     setVarNote(null);
     try {
-      const res = await api.variations(recipe, varCount, varStrength, newSeed());
+      const res = await api.variations(base, count, varStrength, newSeed());
+      if (request !== variationRequest.current) return;
       setVarTiles(res.tiles);
-      if (res.generated < varCount) {
+      if (res.generated < count) {
         setVarNote(`Found ${res.generated} different designs. Use a higher strength or unlock more settings to get more.`);
       }
     } catch (err) {
+      if (request !== variationRequest.current) return;
       setVarNote(err instanceof Error ? err.message : String(err));
     } finally {
-      setVarLoading(false);
+      if (request === variationRequest.current) setVarLoading(false);
     }
   };
 
@@ -231,6 +257,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
   const runAI = async (overridePrompt?: string, overrideFindings?: ValidationFinding[]) => {
     const promptToRun = (overridePrompt ?? aiPrompt).trim();
     if (!promptToRun) return;
+    const request = ++proposalRequest.current;
     setAiLoading(true);
     setAiError(null);
     setAiResult(null);
@@ -248,11 +275,12 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
           user_opt_in: settings.aiProvider !== 'mock',
         }
       );
-      setAiResult(res);
+      if (request === proposalRequest.current) setAiResult(res);
     } catch (err) {
+      if (request !== proposalRequest.current) return;
       setAiError(err instanceof Error ? err.message : String(err));
     } finally {
-      setAiLoading(false);
+      if (request === proposalRequest.current) setAiLoading(false);
     }
   };
 
@@ -310,7 +338,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
               <button
                 type="button"
                 disabled={varLoading}
-                onClick={runVariations}
+                onClick={() => void runVariations()}
                 className="flex items-center gap-1 rounded bg-studio-accent px-2.5 py-1 text-xs font-medium text-white hover:bg-studio-accentHover disabled:opacity-50"
               >
                 <Sparkles className="h-3 w-3" /> {varLoading ? 'Drawing…' : varTiles.length > 0 ? 'Generate new set' : 'Generate'}
@@ -324,7 +352,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                 <span>How many</span>
                 <span className="font-mono">{varCount}</span>
               </span>
-              <input type="range" min={8} max={24} step={4} value={varCount} onChange={(e) => setVarCount(Number(e.target.value))} className="w-full accent-studio-accent" />
+              <input type="range" min={4} max={24} step={1} value={varCount} onChange={(e) => setVarCount(Number(e.target.value))} className="w-full accent-studio-accent" />
             </label>
             <label className="block space-y-0.5 text-[11px]">
               <span className="flex justify-between">
@@ -340,7 +368,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
 
             {varTiles.length > 0 && (
               <p className="text-[10px] text-studio-muted">
-                <strong>Use</strong> puts a design on the canvas (Undo brings yours back). <strong>+ Parent</strong> picks it for mixing in the
+                {varTiles.length} designs generated. <strong>Use</strong> puts a design on the canvas (Undo brings yours back). <strong>+ Parent</strong> picks it for mixing in the
                 Evolve tab{evoParents.length > 0 && ` (${evoParents.length} of ${MAX_PARENTS} picked)`}.
               </p>
             )}
@@ -520,14 +548,14 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
               <div className="flex gap-1.5">
                 <button
                   type="button"
-                  disabled={saved}
+                  disabled={saved || saving}
                   onClick={onSave}
                   className="flex flex-1 items-center justify-center gap-1 rounded bg-studio-accent py-1 font-medium text-white hover:bg-studio-accentHover disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5" /> {!projectId ? 'Save project' : saved ? 'Saved' : 'Save changes'}
                 </button>
                 {projectId && (
-                  <button type="button" onClick={onSaveCopy} className="flex items-center gap-1 rounded border border-studio-border px-2 py-1 hover:border-studio-accent">
+                  <button type="button" disabled={saving} onClick={onSaveCopy} className="flex items-center gap-1 rounded border border-studio-border px-2 py-1 hover:border-studio-accent">
                     <Copy className="h-3.5 w-3.5" /> Save a copy
                   </button>
                 )}
@@ -558,6 +586,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                       <span className="flex shrink-0 gap-1 text-[11px]">
                         <button
                           type="button"
+                          disabled={saving}
                           onClick={() => {
                             setConfirmDelete(null);
                             onDeleteProject(p.id);
@@ -666,7 +695,14 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        onApplyRecipe(aiResult.proposed_recipe!, 'Apply AI proposal');
+                        const approved = aiResult.proposed_recipe!;
+                        onApplyRecipe(approved, 'Apply AI proposal');
+                        if (aiResult.variation_request) {
+                          const { count } = aiResult.variation_request;
+                          setVarCount(count);
+                          onTabChange('variations');
+                          void runVariations(approved, count);
+                        }
                         setAiResult(null);
                       }}
                       className="flex-1 rounded bg-emerald-700 py-1 text-xs font-medium text-white hover:bg-emerald-600"

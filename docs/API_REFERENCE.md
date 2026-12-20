@@ -85,7 +85,7 @@ Every function of the app is available over HTTP. Start with the [API Guide](API
 
 | Parameter | Where | Type | Default | Meaning |
 |---|---|---|---|---|
-| `preset_id` | path | text | required | Identifier from an earlier answer. |
+| `preset_id` | path | text | required | Preset identifier from the preset catalog. |
 
 | Status | Answer |
 |---|---|
@@ -131,7 +131,7 @@ Body (`application/json`):
 
 ### POST /api/validate
 
-**Run full refined manufacturing validation.** Run full-tolerance geometry generation and manufacturing validation (connectivity, web clearance, opening clearance, local cut density, kerf calibration). Read-only.
+**Run full refined manufacturing validation.** Run full-tolerance geometry generation and manufacturing validation (connectivity, web clearance, opening clearance, local cut density, kerf calibration). Read-only and repeatable without authentication. Invalid parameters return 422.
 
 Body (`application/json`):
 
@@ -173,7 +173,7 @@ Body (`application/json`):
 
 | Parameter | Where | Type | Default | Meaning |
 |---|---|---|---|---|
-| `job_id` | path | text | required | Identifier from an earlier answer. |
+| `job_id` | path | text | required | Geometry job identifier returned by preview. |
 
 | Status | Answer |
 |---|---|
@@ -185,7 +185,7 @@ Body (`application/json`):
 
 | Parameter | Where | Type | Default | Meaning |
 |---|---|---|---|---|
-| `job_id` | path | text | required | Identifier from an earlier answer. |
+| `job_id` | path | text | required | Geometry job identifier returned by preview. |
 
 | Status | Answer |
 |---|---|
@@ -193,7 +193,7 @@ Body (`application/json`):
 
 ### POST /api/export
 
-**Download verified SVG, DXF, PNG, or multilayer ZIP bundle.** Generate and return a direct browser download in SVG, DXF, PNG, or multilayer ZIP format from full-tolerance verified geometry. Hard manufacturing violations block manufacturing exports unless diagnostic SVG is explicitly requested. When the recipe's `export_profile.contour_lines` is true, lines showing which band passes over another are added on their own layer (SVG group `Weave` in blue, DXF layer `WEAVE`): they are marks to engrave, and cutting them would split the panel.
+**Download verified SVG, DXF, PNG, or multilayer ZIP bundle.** Generate and return a direct browser download in SVG, DXF, PNG, or multilayer ZIP format from full-tolerance verified geometry. No authentication is required. Repeated downloads do not modify saved projects. Invalid parameters return 422. Hard manufacturing violations block manufacturing exports with 409 unless diagnostic SVG is explicitly requested. When the recipe's `export_profile.contour_lines` is true, lines showing which band passes over another are added on their own layer (SVG group `Weave` in blue, DXF layer `WEAVE`): they are marks to engrave, and cutting them would split the panel.
 
 Body (`application/json`):
 
@@ -205,7 +205,7 @@ Body (`application/json`):
 | `stroke_width_mm` | number (0.05 to 2) | `0.2` | SVG hairline stroke width in mm. |
 | `dxf_profile` | `modern`, `compatibility` | `"modern"` | DXF entity profile. |
 | `png_mode` | `material`, `contour` | `"material"` | PNG render style. |
-| `png_dpi` | whole number (72 to 1200) | `300` | PNG output resolution in DPI. |
+| `png_dpi` | whole number (72 to 1200) | `300` | PNG resolution in DPI. Each image is limited to 64 million pixels. |
 | `png_background` | text | `"transparent"` | PNG background ('transparent', 'white', or hex color). |
 | `allow_diagnostic` | true or false | `false` | Allow clearly marked red diagnostic SVG even when hard errors exist. |
 
@@ -213,7 +213,7 @@ Body (`application/json`):
 |---|---|
 | 200 | See the description. |
 | 409 | Export blocked by hard manufacturing violations. |
-| 422 | Invalid recipe parameters. |
+| 422 | Invalid recipe parameters or PNG over 64 million pixels. |
 
 ### GET /api/calibration/coupon.svg
 
@@ -378,7 +378,7 @@ Body (`application/json`):
 
 | Parameter | Where | Type | Default | Meaning |
 |---|---|---|---|---|
-| `project_id` | path | text | required | Identifier from an earlier answer. |
+| `project_id` | path | text | required | Saved project identifier from the project list. |
 
 | Status | Answer |
 |---|---|
@@ -391,7 +391,7 @@ Body (`application/json`):
 
 | Parameter | Where | Type | Default | Meaning |
 |---|---|---|---|---|
-| `project_id` | path | text | required | Identifier from an earlier answer. |
+| `project_id` | path | text | required | Saved project identifier from the project list. |
 
 | Status | Answer |
 |---|---|

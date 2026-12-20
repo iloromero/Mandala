@@ -277,6 +277,7 @@ def build_multilayer_stack(
             envelope_outer=envelope.outer_polygon,
             params=recipe.parameters,
             material_profile=recipe.material_profile,
+            framed=framed,
             exact_outer_circle=exact_circle,
         )
         if not val.export_allowed:

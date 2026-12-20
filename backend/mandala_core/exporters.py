@@ -14,11 +14,40 @@ import ezdxf
 from PIL import Image
 from shapely.geometry import Polygon
 
-from mandala_core.manifest import ENGINE_MANIFEST
+from mandala_core.manifest import ENGINE_MANIFEST, ROUNDING_GRID_MM
 from mandala_core.manufacturing import build_calibration_coupon
 from mandala_core.primitives import ContourPath
 
 WEAVE_COLOR = "#0000ff"
+MAX_PNG_PIXELS = 64_000_000
+Bounds = tuple[float, float, float, float]
+
+
+class PngSizeError(ValueError):
+    """The requested raster exceeds the per-image memory budget."""
+
+
+def export_bounds(bounds: Bounds, contours: Sequence[ContourPath], stroke: float) -> Bounds:
+    """Preserve the nominal page unless compensation pushes a cut outside it."""
+    left, top, right, bottom = bounds
+    for contour in contours:
+        if not contour.is_exterior:
+            continue
+        if contour.exact_circle:
+            x, y, radius = contour.exact_circle
+            points = ((x - radius, y - radius), (x + radius, y + radius))
+        else:
+            points = contour.points
+        for x, y in points:
+            left, right = min(left, x), max(right, x)
+            top, bottom = min(top, y), max(bottom, y)
+    # Snapping vertices to the engine grid can move a nominal edge by half a grid cell.
+    if all(abs(edge - nominal) <= ROUNDING_GRID_MM
+           for edge, nominal in zip((left, top, right, bottom), bounds, strict=True)):
+        return bounds
+    pad = stroke / 2
+    return left - pad, top - pad, right + pad, bottom + pad
+
 
 
 def _contour_to_svg_path_d(c: ContourPath) -> str:
@@ -45,7 +74,7 @@ def export_svg(
     - Baked coordinates, zero raster/CSS/labels/hidden marks
     - Optional crossing lines in their own blue <g id="Weave"> group: marks to engrave, not cuts
     """
-    minx, miny, maxx, maxy = bounds_mm
+    minx, miny, maxx, maxy = export_bounds(bounds_mm, contours, stroke_width_mm)
     width = maxx - minx
     height = maxy - miny
     stroke_color = "#cc0000" if diagnostic else "#000000"
@@ -245,6 +274,7 @@ def export_png(
     weave_lines: Sequence[Sequence[tuple[float, float]]] = (),
 ) -> bytes:
     """Render PNG from approved geometry at exact physical DPI (e.g. 12 in @ 300 DPI = 3600 px)."""
+    bounds_mm = export_bounds(bounds_mm, contours, stroke_width_mm)
     minx, miny, maxx, maxy = bounds_mm
     width_mm = maxx - minx
     height_mm = maxy - miny
@@ -254,6 +284,12 @@ def export_png(
     else:
         out_w = max(16, int(round((width_mm / 25.4) * dpi)))
         out_h = max(16, int(round((height_mm / 25.4) * dpi)))
+
+    if out_w <= 0 or out_h <= 0 or out_w * out_h > MAX_PNG_PIXELS:
+        raise PngSizeError(
+            f"Requested PNG is {out_w} × {out_h} pixels. Choose a lower DPI or smaller dimensions "
+            f"to stay within {MAX_PNG_PIXELS:,} pixels."
+        )
 
     if mode == "contour":
         svg_str = export_svg(contours, bounds_mm, stroke_width_mm=stroke_width_mm, weave_lines=weave_lines, weave_color="#000000")
@@ -272,16 +308,16 @@ def export_png(
             background_color=bg_color,
         )
 
-    # Tiled rendering in 2x2 tiles
-    tile_w = (out_w + 1) // 2
-    tile_h = (out_h + 1) // 2
+    # Map integer pixel edges to the page, including partial tiles at the far edges.
     canvas = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
-    for ty in range(2):
-        for tx in range(2):
-            x0 = minx + tx * (width_mm / 2.0)
-            y0 = miny + ty * (height_mm / 2.0)
-            tw_mm = width_mm / 2.0
-            th_mm = height_mm / 2.0
+    for py in range(0, out_h, max_single_px):
+        for px in range(0, out_w, max_single_px):
+            tile_w = min(max_single_px, out_w - px)
+            tile_h = min(max_single_px, out_h - py)
+            x0 = minx + px * width_mm / out_w
+            y0 = miny + py * height_mm / out_h
+            tw_mm = tile_w * width_mm / out_w
+            th_mm = tile_h * height_mm / out_h
             tile_svg = svg_str.replace(
                 f'viewBox="{minx:.4f} {miny:.4f} {width_mm:.4f} {height_mm:.4f}"',
                 f'viewBox="{x0:.4f} {y0:.4f} {tw_mm:.4f} {th_mm:.4f}"',
@@ -293,7 +329,7 @@ def export_png(
                 background_color=bg_color,
             )
             tile_img = Image.open(io.BytesIO(tile_bytes)).convert("RGBA")
-            canvas.paste(tile_img, (tx * tile_w, ty * tile_h))
+            canvas.paste(tile_img, (px, py))
 
     out_buf = io.BytesIO()
     canvas.save(out_buf, format="PNG")
@@ -313,6 +349,7 @@ def export_zip_bundle(
     """Create complete manufacturing ZIP bundle with per-format folders, checksums, and scale-check sample."""
     buf = io.BytesIO()
     checksums: dict[str, str] = {}
+    bounds_mm = export_bounds(bounds_mm, [c for layer in layers_data for c in layer["contours"]], stroke_width_mm)
 
     def _add_file(zf: zipfile.ZipFile, arcname: str, data: bytes) -> None:
         zf.writestr(arcname, data)

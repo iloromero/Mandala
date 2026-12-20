@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from mandala_core.exporters import export_dxf, export_png, export_svg, export_zip_bundle
+from mandala_core.exporters import PngSizeError, export_bounds, export_dxf, export_png, export_svg, export_zip_bundle
 from mandala_core.gpu_backend import benchmark_field_backends
 from mandala_core.multilayer import build_multilayer_stack
 from mandala_core.pipeline import clear_pipeline_cache, run_pipeline
@@ -26,6 +26,14 @@ def _load_recipe(recipe_path: str | None, preset_id: str | None) -> DesignRecipe
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _run(argv)
+    except PngSizeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+
+def _run(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(prog="mandala-cli", description="Mandala Studio headless geometry CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -79,10 +87,18 @@ def main(argv: list[str] | None = None) -> int:
         recipe = _load_recipe(args.recipe, args.preset)
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        if args.format == "zip":
+        show_weave = recipe.export_profile.get("contour_lines") is True
+        stack = None
+        if args.format == "zip" or recipe.multilayer["layer_count"] > 1:
             stack = build_multilayer_stack(recipe, draft=False)
+            if not stack.stack_valid:
+                print("ERROR: Export blocked by hard manufacturing violations in the stack.", file=sys.stderr)
+                return 2
+        if args.format == "zip":
+            assert stack is not None
             layers_data = [
-                {"contours": l.contours, "registration_holes": l.registration_holes, "color": l.color}
+                {"contours": l.contours, "registration_holes": l.registration_holes, "color": l.color,
+                 "weave_lines": l.weave_lines if show_weave else []}
                 for l in stack.layers
             ]
             data = export_zip_bundle(
@@ -96,16 +112,26 @@ def main(argv: list[str] | None = None) -> int:
             )
             out_path.write_bytes(data)
         else:
-            res = run_pipeline(recipe, draft=False)
-            if not res.validation.export_allowed:
+            if stack is not None:
+                sheet = stack.layers[0]
+                bounds = export_bounds(stack.envelope_bounds_mm, [c for layer in stack.layers for c in layer.contours], 0.2)
+                holes = sheet.registration_holes
+            else:
+                sheet = run_pipeline(recipe, draft=False)
+                bounds = sheet.envelope.bounding_box_mm
+                holes = None
+            if not sheet.validation.export_allowed:
                 print("ERROR: Export blocked by hard manufacturing violations.", file=sys.stderr)
                 return 2
+            weave = sheet.weave_lines if show_weave else []
             if args.format == "svg":
-                out_path.write_text(export_svg(res.contours, res.envelope.bounding_box_mm), encoding="utf-8")
+                out_path.write_text(export_svg(sheet.contours, bounds, weave_lines=weave), encoding="utf-8")
             elif args.format == "dxf":
-                out_path.write_bytes(export_dxf(res.contours, profile=args.dxf_profile))
+                out_path.write_bytes(export_dxf(sheet.contours, profile=args.dxf_profile,
+                                                registration_holes=holes, weave_lines=weave))
             elif args.format == "png":
-                out_path.write_bytes(export_png(res.contours, res.envelope.bounding_box_mm, dpi=args.dpi))
+                out_path.write_bytes(export_png(sheet.contours, bounds, dpi=args.dpi,
+                                                mode="contour" if show_weave else "material", weave_lines=weave))
         print(f"Wrote {out_path} ({out_path.stat().st_size} bytes)")
         return 0
 

@@ -47,6 +47,12 @@ export const NumericControl: React.FC<NumericControlProps> = ({
   const [text, setText] = useState(() => formatValueForDisplay(value, spec.units, displayUnit, isInt));
   const [error, setError] = useState<string | null>(null);
   const editingRef = useRef(false);
+  const sliderDirty = useRef(false);
+  const commitSlider = (event: React.SyntheticEvent<HTMLInputElement>) => {
+    if (!sliderDirty.current) return;
+    sliderDirty.current = false;
+    onCommitChange(Number(event.currentTarget.value));
+  };
 
   // Follow changes from elsewhere, but leave a rejected entry and its message in place until the value changes
   useEffect(() => {
@@ -149,13 +155,15 @@ export const NumericControl: React.FC<NumericControlProps> = ({
             onChange={(e) => {
               const v = Number(e.target.value);
               setError(null);
+              sliderDirty.current = true;
               onDraftChange(v);
             }}
-            onMouseUp={(e) => onCommitChange(Number((e.target as HTMLInputElement).value))}
-            onTouchEnd={(e) => onCommitChange(Number((e.target as HTMLInputElement).value))}
-            onKeyUp={(e) => {
-              if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-                onCommitChange(Number((e.target as HTMLInputElement).value));
+            onPointerUp={commitSlider}
+            onPointerCancel={commitSlider}
+            onBlur={commitSlider}
+            onKeyUp={(event) => {
+              if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+                commitSlider(event);
               }
             }}
             className="h-1.5 flex-1 cursor-pointer accent-studio-accent disabled:cursor-not-allowed"

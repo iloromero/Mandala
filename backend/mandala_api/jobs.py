@@ -58,11 +58,15 @@ class JobScheduler:
         )
         setattr(job, "_client_id", client_id)
         self._jobs[job.job_id] = job
-        # Keep bounded history of last 64 jobs
-        if len(self._jobs) > 64:
-            oldest = sorted(self._jobs.values(), key=lambda x: x.created_at)[0]
-            self._jobs.pop(oldest.job_id, None)
+        self._trim_history()
         return job
+
+    def _trim_history(self) -> None:
+        if len(self._jobs) <= 64:
+            return
+        finished = [key for key, job in self._jobs.items() if job.state not in ("queued", "running")]
+        for key in finished[:len(self._jobs) - 64]:
+            del self._jobs[key]
 
     def get_job(self, job_id: str) -> GeometryJob | None:
         return self._jobs.get(job_id)
@@ -74,6 +78,7 @@ class JobScheduler:
         job.cancelled = True
         if job.state in ("queued", "running"):
             job.state = "cancelled"
+        self._trim_history()
         return True
 
     def _is_superseded(self, job: GeometryJob) -> bool:
@@ -83,27 +88,30 @@ class JobScheduler:
         return job.revision < self._latest_revision_by_client.get(cid, 0)
 
     async def run_job(self, job: GeometryJob, fn: Callable[[], dict[str, Any]]) -> GeometryJob:
-        async with self._sem:
-            if job.cancelled or self._is_superseded(job):
-                job.state = "cancelled"
-                return job
-            job.state = "running"
-            job.stage = "computing"
-            job.progress = 0.25
-            try:
-                res = await asyncio.to_thread(fn)
+        try:
+            async with self._sem:
                 if job.cancelled or self._is_superseded(job):
                     job.state = "cancelled"
                     return job
-                job.result = res
-                job.progress = 1.0
-                job.stage = "completed"
-                job.state = "completed"
-            except Exception as exc:
-                job.state = "failed"
-                job.stage = "failed"
-                job.error = str(exc)
-            return job
+                job.state = "running"
+                job.stage = "computing"
+                job.progress = 0.25
+                try:
+                    res = await asyncio.to_thread(fn)
+                    if job.cancelled or self._is_superseded(job):
+                        job.state = "cancelled"
+                        return job
+                    job.result = res
+                    job.progress = 1.0
+                    job.stage = "completed"
+                    job.state = "completed"
+                except Exception as exc:
+                    job.state = "failed"
+                    job.stage = "failed"
+                    job.error = str(exc)
+                return job
+        finally:
+            self._trim_history()
 
     async def stream_job_events(self, job_id: str) -> AsyncGenerator[dict[str, Any], None]:
         """Yield SSE progress dictionaries until job reaches a terminal state."""

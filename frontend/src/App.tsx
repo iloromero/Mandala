@@ -83,7 +83,14 @@ function withMeasuredKerf(recipe: DesignRecipe, s: StudioSettings, replace = fal
 export default function App() {
   const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(null);
   const [presets, setPresets] = useState<PresetSummary[]>([]);
-  const [recipe, setRecipe] = useState<DesignRecipe | null>(null);
+  const [recipe, updateRecipe] = useState<DesignRecipe | null>(null);
+  const [saving, setSaving] = useState(false);
+  const documentVersion = useRef(0);
+  const editVersion = useRef(0);
+  const setRecipe = useCallback((next: DesignRecipe) => {
+    editVersion.current++;
+    updateRecipe(next);
+  }, []);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [savedFlag, setSavedFlag] = useState(false);
   const [savedProjects, setSavedProjects] = useState<
@@ -307,6 +314,18 @@ export default function App() {
     [rememberForUndo, requestPreview]
   );
 
+  const openDesign = (next: DesignRecipe, id: string | null = null) => {
+    documentVersion.current++;
+    beforeDragRef.current = null;
+    if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
+    setUndoStack([]);
+    setRedoStack([]);
+    setProjectId(id);
+    setRecipe(next);
+    setSavedFlag(id !== null);
+    requestPreview(next, false);
+  };
+
   const handleDraftParam = (key: string, val: number | string) => {
     if (!recipe) return;
     const nextParams = withLinkedSize(recipe.parameters, key, val);
@@ -407,22 +426,31 @@ export default function App() {
   };
 
   const handleSaveProject = async (asCopy = false) => {
-    if (!recipe) return;
+    if (!recipe || saving) return;
     const name = recipe.name.trim();
     if (!name) {
       setErrorBanner('Give the design a name before saving it.');
       return;
     }
+    const documentAtSave = documentVersion.current;
+    const editAtSave = editVersion.current;
+    setSaving(true);
     const toSave = { ...recipe, name: asCopy ? `${name} copy` : name };
     try {
       const res = await api.saveProject(toSave.name, toSave, asCopy ? null : projectId);
-      setRecipe(toSave);
-      setProjectId(res.project.id);
-      setSavedFlag(true);
+      if (documentVersion.current === documentAtSave) {
+        setProjectId(res.project.id);
+        if (editVersion.current === editAtSave) {
+          setRecipe(toSave);
+          setSavedFlag(true);
+        }
+      }
       const list = await api.listProjects();
       setSavedProjects(list.projects);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -449,9 +477,8 @@ export default function App() {
   const handleSelectPreset = async (pid: string) => {
     try {
       const res = await api.getPreset(pid);
-      setProjectId(null); // a preset is a new design; saving it must not replace the project that was open
       const fitted = sizedToBed(res.recipe, capabilities?.registry.parameters ?? [], settings);
-      commitRecipe(withMeasuredKerf(fitted, settings), `Load preset ${pid}`);
+      openDesign(withMeasuredKerf(fitted, settings));
       if (Number(res.recipe.multilayer.layer_count || 1) > 1) {
         setRightTab('layers');
         setPreviewMode('layers');
@@ -463,9 +490,8 @@ export default function App() {
 
   const handleUseRecreated = (next: DesignRecipe) => {
     const ready = withMeasuredKerf(next, settings);
-    setProjectId(null); // saving creates a new project instead of replacing the one that was open
     setRecreatedRecipe(ready);
-    commitRecipe(ready, 'Recreate uploaded design');
+    openDesign(ready);
     const longest = Math.max(Number(ready.parameters['global.width_mm']), Number(ready.parameters['global.height_mm']));
     setCamera({ cx: 0, cy: 0, zoom: zoomToFit(longest) });
   };
@@ -634,6 +660,7 @@ export default function App() {
           />
           <button
             type="button"
+            disabled={saving}
             onClick={() => handleSaveProject()}
             title={projectId ? 'Save the changes to this project' : 'Save this design as a new project (listed under Files)'}
             className="flex items-center gap-1 rounded border border-studio-border bg-studio-bg px-2 py-1 text-xs hover:border-studio-accent"
@@ -1041,6 +1068,7 @@ export default function App() {
         {(rightDrawerOpen || rightDrawerUsed) && (
           <div className={rightDrawerOpen ? 'w-80 shrink-0 h-full' : 'hidden'}>
             <RightDrawer
+              documentVersion={documentVersion.current}
               activeTab={rightTab}
               onTabChange={setRightTab}
               capabilities={capabilities}
@@ -1064,6 +1092,7 @@ export default function App() {
               onExportLayers={() => handleExport('zip')}
               savedProjects={savedProjects}
               projectId={projectId}
+              saving={saving}
               saved={projectId !== null && savedFlag}
               onRename={(name) => {
                 setRecipe({ ...recipe, name });
@@ -1076,9 +1105,7 @@ export default function App() {
               onLoadProject={async (id) => {
                 try {
                   const res = await api.getProject(id);
-                  setProjectId(res.project.id);
-                  commitRecipe(res.project.recipe, `Open ${res.project.name}`);
-                  setSavedFlag(true);
+                  openDesign(res.project.recipe, res.project.id);
                 } catch (err) {
                   setErrorBanner(err instanceof Error ? err.message : String(err));
                 }
@@ -1086,7 +1113,7 @@ export default function App() {
               onDeleteProject={async (id) => {
                 try {
                   await api.deleteProject(id);
-                  if (id === projectId) setProjectId(null);
+                  setProjectId((current) => current === id ? null : current);
                   const list = await api.listProjects();
                   setSavedProjects(list.projects);
                 } catch (err) {

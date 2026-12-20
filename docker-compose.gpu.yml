@@ -2,6 +2,10 @@
 # Usage: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
 services:
   mandala-studio:
+    image: mandala-studio:cuda12
+    build:
+      args:
+        INSTALL_GPU: "true"
     deploy:
       resources:
         reservations:

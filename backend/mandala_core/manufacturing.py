@@ -494,6 +494,7 @@ def validate_manufacturing(
     params: dict[str, Any],
     material_profile: dict[str, Any] | None = None,
     exact_outer_circle: tuple[float, float, float] | None = None,
+    framed: bool = True,
 ) -> tuple[ValidationReport, list[ContourPath]]:
     """Run full geometric and fabrication validation suite on retained material."""
     findings: list[ValidationFinding] = []
@@ -680,7 +681,10 @@ def validate_manufacturing(
     elif kerf_comp == "off" and kerf_mm > 0:
         as_cut_dims = (toolpath_dims[0] - kerf_mm, toolpath_dims[1] - kerf_mm)
     else:
-        as_cut_dims = target_dims
+        as_cut_dims = target_dims if framed else toolpath_dims
+    if not framed:
+        # With no panel, the finished motif itself defines the intended size.
+        target_dims = toolpath_dims if kerf_comp != "internal_engine" else as_cut_dims
 
     # Optional machine time/cost estimate ONLY when user entered machine parameters
     cut_time_s: float | None = None

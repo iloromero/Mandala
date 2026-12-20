@@ -230,7 +230,7 @@ def _build_registry() -> tuple[ParameterSpec, ...]:
         ),
         ParameterSpec(
             4, "global.aspect_ratio", "global_geometry", "Aspect ratio", "float", "ratio", 0.05,
-            1.0, 0.25, 4.0, random_range=(0.5, 2.5),
+            1.0, 0.041666, 24.0, random_range=(0.5, 2.5),
             dependencies=("global.base_shape==rectangle",),
             affected_stages=("envelope", "primitives", "boolean", "validate"),
             help="Width/height ratio. Editing ratio holds width fixed and updates height for Rectangle.",

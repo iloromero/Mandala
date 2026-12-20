@@ -50,7 +50,7 @@ Every design is described by exactly 80 settings in 10 families, and a few more 
 
 `global.aspect_ratio` — Width/height ratio. Editing ratio holds width fixed and updates height for Rectangle.
 
-- **Values:** 0.25 to 4, in steps of 0.05
+- **Values:** 0.041666 to 24, in steps of 0.05
 - **Default:** `1.0`
 - **Only active when** **Base shape** is `rectangle`
 - **Note:** It follows from width and height. Changing it changes the height.

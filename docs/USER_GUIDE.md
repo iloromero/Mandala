@@ -282,7 +282,9 @@ Two more limits are in the left panel under **Manufacturing**: **Minimum interna
 5. In a DXF file, alignment holes are on the layer `REGISTRATION`; cut them too. The layer `WEAVE` holds marks to engrave. **Do not cut `WEAVE` lines**; they would split the panel.
 6. Cut a small test first, and never leave a running laser alone.
 
-With several layers, SVG, DXF, and PNG contain only the front sheet. Use the ZIP for all of them. What each file contains is listed in [Export Formats](EXPORT_FORMATS.md).
+Each PNG can contain up to 64 million pixels. If a large panel exceeds that limit, choose a lower DPI. This changes the image resolution and leaves the design dimensions alone.
+
+With several layers, SVG, DXF, and PNG contain only the front sheet, including its alignment holes. Use the ZIP for all of them. What each file contains is listed in [Export Formats](EXPORT_FORMATS.md).
 
 ## 12. Save, back up, and share
 
